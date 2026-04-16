@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>IntelliReview — AI Code Quality Tool</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #17171f;
+    --border: #2a2a3a;
+    --accent: #00ff9d;
+    --accent2: #7b5ea7;
+    --accent3: #ff6b6b;
+    --warn: #ffd166;
+    --text: #e0e0f0;
+    --muted: #6b6b8a;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid noise background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,255,157,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,157,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Glow orbs */
+  .orb {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(120px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .orb-1 { width: 500px; height: 500px; background: rgba(0,255,157,0.06); top: -100px; left: -100px; }
+  .orb-2 { width: 400px; height: 400px; background: rgba(123,94,167,0.08); bottom: -100px; right: -100px; }
+
+  .container { position: relative; z-index: 1; max-width: 1300px; margin: 0 auto; padding: 0 24px; }
+
+  /* HEADER */
+  header {
+    padding: 28px 0 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .logo-icon {
+    width: 42px; height: 42px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    box-shadow: 0 0 24px rgba(0,255,157,0.3);
+  }
+
+  .logo-text h1 {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    background: linear-gradient(90deg, var(--accent), #7fffd4);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .logo-text span {
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--muted);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  .status-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 6px 14px;
+    border: 1px solid rgba(0,255,157,0.3);
+    border-radius: 100px;
+    color: var(--accent);
+    background: rgba(0,255,157,0.05);
+    display: flex; align-items: center; gap: 6px;
+  }
+
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* MAIN LAYOUT */
+  main {
+    padding: 36px 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+  }
+
+  /* PANELS */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface2);
+  }
+
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title .icon { font-size: 14px; }
+
+  /* LANGUAGE SELECTOR */
+  .lang-tabs {
+    display: flex;
+    gap: 4px;
+  }
+
+  .lang-tab {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+    background: transparent;
+    color: var(--muted);
+    transition: all 0.2s;
+  }
+
+  .lang-tab.active {
+    background: rgba(0,255,157,0.1);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .lang-tab:hover:not(.active) { color: var(--text); border-color: #444; }
+
+  /* CODE EDITOR */
+  .code-area {
+    position: relative;
+    height: 420px;
+  }
+
+  #codeInput {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--text);
+    padding: 20px;
+    tab-size: 2;
+  }
+
+  #codeInput::placeholder { color: var(--muted); }
+
+  /* ACTION BAR */
+  .action-bar {
+    padding: 14px 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--surface2);
+  }
+
+  .btn-review {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 28px;
+    background: linear-gradient(135deg, var(--accent), #00cc7a);
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.5px;
+    box-shadow: 0 0 20px rgba(0,255,157,0.2);
+  }
+
+  .btn-review:hover { transform: translateY(-1px); box-shadow: 0 0 32px rgba(0,255,157,0.4); }
+  .btn-review:active { transform: translateY(0); }
+  .btn-review:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  .btn-clear {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 10px 18px;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn-clear:hover { color: var(--text); border-color: #444; }
+
+  .char-count {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  /* RESULTS PANEL */
+  #resultsPanel { height: 100%; display: flex; flex-direction: column; }
+
+  .results-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0;
+  }
+
+  .results-body::-webkit-scrollbar { width: 4px; }
+  .results-body::-webkit-scrollbar-track { background: transparent; }
+  .results-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* EMPTY STATE */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 400px;
+    gap: 16px;
+    color: var(--muted);
+    text-align: center;
+    padding: 40px;
+  }
+
+  .empty-icon { font-size: 48px; opacity: 0.3; }
+
+  .empty-state p {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.8;
+    letter-spacing: 0.5px;
+  }
+
+  /* LOADING */
+  .loading-state {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 400px;
+    gap: 20px;
+  }
+
+  .loader {
+    width: 48px; height: 48px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-text {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    letter-spacing: 1px;
+    animation: blink 1.5s infinite;
+  }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* SCORE CARD */
+  .score-card {
+    padding: 24px 20px;
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 20px;
+    align-items: center;
+  }
+
+  .grade-badge {
+    width: 64px; height: 64px;
+    border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono);
+    font-size: 28px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .grade-A { background: rgba(0,255,157,0.15); color: var(--accent); border: 1px solid rgba(0,255,157,0.3); }
+  .grade-B { background: rgba(100,200,255,0.15); color: #64c8ff; border: 1px solid rgba(100,200,255,0.3); }
+  .grade-C { background: rgba(255,209,102,0.15); color: var(--warn); border: 1px solid rgba(255,209,102,0.3); }
+  .grade-D { background: rgba(255,107,107,0.15); color: var(--accent3); border: 1px solid rgba(255,107,107,0.3); }
+  .grade-F { background: rgba(255,50,50,0.15); color: #ff3232; border: 1px solid rgba(255,50,50,0.3); }
+
+  .score-info h3 {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 8px;
+    color: var(--text);
+  }
+
+  .score-info p {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.6;
+    font-family: var(--mono);
+  }
+
+  .score-meter { text-align: right; }
+  .score-number {
+    font-family: var(--mono);
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .score-label { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: 1px; margin-top: 4px; }
+
+  /* SECTION TABS */
+  .section-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    gap: 0;
+    background: var(--surface2);
+    overflow-x: auto;
+  }
+
+  .section-tab {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    padding: 12px 16px;
+    cursor: pointer;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    transition: all 0.2s;
+    background: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .section-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .section-tab:hover:not(.active) { color: var(--text); }
+
+  .tab-count {
+    background: var(--border);
+    border-radius: 100px;
+    padding: 1px 7px;
+    font-size: 10px;
+  }
+
+  .section-tab.active .tab-count { background: rgba(0,255,157,0.2); color: var(--accent); }
+
+  /* TAB CONTENT */
+  .tab-pane { display: none; padding: 16px 20px; }
+  .tab-pane.active { display: block; }
+
+  /* BUG ITEMS */
+  .issue-item {
+    padding: 12px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 12px;
+    transition: border-color 0.2s;
+    background: var(--surface2);
+  }
+
+  .issue-item:hover { border-color: #3a3a4a; }
+
+  .sev-badge {
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    height: fit-content;
+    white-space: nowrap;
+    margin-top: 2px;
+  }
+
+  .sev-critical { background: rgba(255,50,50,0.2); color: #ff5050; }
+  .sev-high { background: rgba(255,107,107,0.2); color: var(--accent3); }
+  .sev-medium { background: rgba(255,209,102,0.2); color: var(--warn); }
+  .sev-low { background: rgba(0,255,157,0.15); color: var(--accent); }
+
+  .issue-content h4 {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 4px;
+    color: var(--text);
+  }
+
+  .issue-fix {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.6;
+    border-left: 2px solid var(--border);
+    padding-left: 8px;
+    margin-top: 6px;
+  }
+
+  .line-ref {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent2);
+    background: rgba(123,94,167,0.15);
+    padding: 1px 7px;
+    border-radius: 4px;
+  }
+
+  /* IMPROVEMENT ITEMS */
+  .improve-item {
+    padding: 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+    background: var(--surface2);
+    transition: border-color 0.2s;
+  }
+
+  .improve-item:hover { border-color: #3a3a4a; }
+
+  .improve-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .cat-badge {
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    background: rgba(123,94,167,0.2);
+    color: #b09ed0;
+  }
+
+  .improve-text {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.6;
+    margin-bottom: 8px;
+  }
+
+  .code-snippet {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    color: #a0e0c0;
+    overflow-x: auto;
+    white-space: pre;
+    line-height: 1.6;
+  }
+
+  /* GOOD PRACTICES */
+  .good-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(0,255,157,0.15);
+    background: rgba(0,255,157,0.04);
+    margin-bottom: 8px;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .check { color: var(--accent); font-size: 14px; flex-shrink: 0; margin-top: 1px; }
+
+  /* STATIC ISSUES */
+  .static-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    margin-bottom: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  .static-error { border-color: rgba(255,107,107,0.3); }
+  .static-warning { border-color: rgba(255,209,102,0.3); }
+  .static-info { border-color: rgba(123,94,167,0.3); }
+
+  .static-icon { flex-shrink: 0; }
+
+  .no-issues {
+    text-align: center;
+    padding: 40px 20px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .no-issues .big { font-size: 32px; margin-bottom: 12px; }
+
+  /* ERROR STATE */
+  .error-box {
+    margin: 20px;
+    padding: 16px;
+    background: rgba(255,107,107,0.1);
+    border: 1px solid rgba(255,107,107,0.3);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent3);
+  }
+
+  /* SAMPLE CODE BTN */
+  .btn-sample {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 6px 14px;
+    background: rgba(123,94,167,0.15);
+    color: #b09ed0;
+    border: 1px solid rgba(123,94,167,0.3);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.5px;
+  }
+
+  .btn-sample:hover { background: rgba(123,94,167,0.25); }
+
+  /* ANIMATIONS */
+  .fade-in { animation: fadeIn 0.4s ease forwards; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  .stagger > * { animation: fadeIn 0.3s ease forwards; opacity: 0; }
+  .stagger > *:nth-child(1) { animation-delay: 0.05s; }
+  .stagger > *:nth-child(2) { animation-delay: 0.1s; }
+  .stagger > *:nth-child(3) { animation-delay: 0.15s; }
+  .stagger > *:nth-child(4) { animation-delay: 0.2s; }
+  .stagger > *:nth-child(5) { animation-delay: 0.25s; }
+  .stagger > *:nth-child(6) { animation-delay: 0.3s; }
+  .stagger > *:nth-child(n+7) { animation-delay: 0.35s; }
+</style>
+</head>
+<body>
+<div class="orb orb-1"></div>
+<div class="orb orb-2"></div>
+
+<div class="container">
+  <header>
+    <div class="logo">
+      <div class="logo-icon">⚡</div>
+      <div class="logo-text">
+        <h1>IntelliReview</h1>
+        <span>AI Code Quality & Bug Detection</span>
+      </div>
+    </div>
+    <div class="status-badge">
+      <div class="dot"></div>
+      POWERED BY CLAUDE
+    </div>
+  </header>
+
+  <main>
+    <!-- LEFT: CODE INPUT -->
+    <div class="panel" style="display:flex;flex-direction:column;">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="icon">📝</span>
+          CODE INPUT
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn-sample" onclick="loadSample('buggy')">Load Sample (Buggy)</button>
+          <button class="btn-sample" onclick="loadSample('good')">Load Sample (Good)</button>
+        </div>
+      </div>
+
+      <div class="panel-header" style="padding:10px 20px;">
+        <div class="lang-tabs">
+          <button class="lang-tab active" onclick="setLang('python', this)">Python</button>
+          <button class="lang-tab" onclick="setLang('javascript', this)">JavaScript</button>
+          <button class="lang-tab" onclick="setLang('typescript', this)">TypeScript</button>
+          <button class="lang-tab" onclick="setLang('java', this)">Java</button>
+        </div>
+      </div>
+
+      <div class="code-area">
+        <textarea id="codeInput" spellcheck="false"
+          placeholder="# Paste your code here...&#10;# IntelliReview will analyze bugs, bad practices,&#10;# and suggest improvements."></textarea>
+      </div>
+
+      <div class="action-bar">
+        <button class="btn-review" id="reviewBtn" onclick="reviewCode()">
+          ▶ &nbsp;Run Review
+        </button>
+        <button class="btn-clear" onclick="clearCode()">✕ Clear</button>
+        <span class="char-count" id="charCount">0 chars</span>
+      </div>
+    </div>
+
+    <!-- RIGHT: RESULTS -->
+    <div class="panel" id="resultsPanel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="icon">🔬</span>
+          ANALYSIS RESULTS
+        </div>
+        <span id="resultsMeta" style="font-family:var(--mono);font-size:11px;color:var(--muted);"></span>
+      </div>
+
+      <div class="results-body" id="resultsBody">
+        <div class="empty-state">
+          <div class="empty-icon">🛸</div>
+          <p>No code analyzed yet.<br>Paste your code and click<br><strong style="color:var(--accent)">Run Review</strong> to get started.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+let selectedLang = 'python';
+
+const SAMPLES = {
+  buggy: `def calculate_discount(price, discount):
+    # TODO: add input validation
+    result = price / discount  # potential div by zero
+    eval(input("Enter multiplier: "))  # security risk
+    try:
+        final = result * 0.9
+    except:
+        print("Error occurred")
+    return final
+
+def fetch_user_data(user_id):
+    import sqlite3
+    query = "SELECT * FROM users WHERE id = " + user_id  # SQL injection
+    conn = sqlite3.connect("db.sqlite")
+    return conn.execute(query)
+
+class UserManager:
+    def __init__(self):
+        self.password = "admin123"  # hardcoded secret
+        self.data = []
+    
+    def add_user(self, name, age, email, address, phone, country, city, zip):
+        # too many parameters
+        self.data.append([name, age, email, address, phone, country, city, zip])
+        print(f"Added user {name}")`,
+
+  good: `"""
+User authentication module with proper security practices.
+"""
+import hashlib
+import secrets
+import logging
+from dataclasses import dataclass
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+@dataclass
+class User:
+    user_id: str
+    username: str
+    email: str
+    password_hash: str
+
+class AuthService:
+    """Handles user authentication securely."""
+    
+    SALT_LENGTH = 32
+    
+    def __init__(self, db_connection):
+        self._db = db_connection
+    
+    def hash_password(self, password: str) -> tuple[str, str]:
+        """Hash password with random salt."""
+        salt = secrets.token_hex(self.SALT_LENGTH)
+        pwd_hash = hashlib.pbkdf2_hmac(
+            'sha256',
+            password.encode('utf-8'),
+            salt.encode('utf-8'),
+            iterations=260000
+        )
+        return salt, pwd_hash.hex()
+    
+    def authenticate(self, username: str, password: str) -> Optional[User]:
+        """Verify user credentials safely."""
+        user = self._db.get_user_by_username(username)
+        if not user:
+            return None
+        
+        _, expected_hash = self.hash_password(password)
+        if secrets.compare_digest(user.password_hash, expected_hash):
+            logger.info("Successful login for user: %s", username)
+            return user
+        
+        logger.warning("Failed login attempt for: %s", username)
+        return None`
+};
+
+function setLang(lang, btn) {
+  selectedLang = lang;
+  document.querySelectorAll('.lang-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function loadSample(type) {
+  document.getElementById('codeInput').value = SAMPLES[type];
+  updateCharCount();
+}
+
+function clearCode() {
+  document.getElementById('codeInput').value = '';
+  updateCharCount();
+  showEmpty();
+}
+
+function updateCharCount() {
+  const code = document.getElementById('codeInput').value;
+  document.getElementById('charCount').textContent = `${code.length} chars · ${code.split('\n').length} lines`;
+}
+
+document.getElementById('codeInput').addEventListener('input', updateCharCount);
+
+function showEmpty() {
+  document.getElementById('resultsBody').innerHTML = `
+    <div class="empty-state">
+      <div class="empty-icon">🛸</div>
+      <p>No code analyzed yet.<br>Paste your code and click<br><strong style="color:var(--accent)">Run Review</strong> to get started.</p>
+    </div>`;
+  document.getElementById('resultsMeta').textContent = '';
+}
+
+function getScoreColor(score) {
+  if (score >= 80) return 'var(--accent)';
+  if (score >= 60) return '#64c8ff';
+  if (score >= 40) return 'var(--warn)';
+  return 'var(--accent3)';
+}
+
+function renderResults(data) {
+  const bugs = data.bugs || [];
+  const improvements = data.improvements || [];
+  const good = data.good_practices || [];
+  const staticIssues = data.static_issues || [];
+
+  const totalBugs = bugs.length + staticIssues.filter(i => i.type === 'error').length;
+  const scoreColor = getScoreColor(data.quality_score);
+
+  document.getElementById('resultsMeta').textContent = `${bugs.length} bugs · ${improvements.length} suggestions`;
+
+  document.getElementById('resultsBody').innerHTML = `
+    <div class="score-card fade-in">
+      <div class="grade-badge grade-${data.grade || 'C'}">${data.grade || '?'}</div>
+      <div class="score-info">
+        <h3>Code Quality Assessment</h3>
+        <p>${data.summary || 'Analysis complete.'}</p>
+      </div>
+      <div class="score-meter">
+        <div class="score-number" style="color:${scoreColor}">${data.quality_score}</div>
+        <div class="score-label">/ 100 SCORE</div>
+      </div>
+    </div>
+
+    <div class="section-tabs">
+      <button class="section-tab active" onclick="showTab('bugs', this)">
+        🐛 Bugs <span class="tab-count">${bugs.length}</span>
+      </button>
+      <button class="section-tab" onclick="showTab('improvements', this)">
+        💡 Improvements <span class="tab-count">${improvements.length}</span>
+      </button>
+      <button class="section-tab" onclick="showTab('good', this)">
+        ✅ Good Practices <span class="tab-count">${good.length}</span>
+      </button>
+      <button class="section-tab" onclick="showTab('static', this)">
+        🔍 Static Analysis <span class="tab-count">${staticIssues.length}</span>
+      </button>
+    </div>
+
+    <div id="tab-bugs" class="tab-pane active">
+      ${bugs.length === 0
+        ? `<div class="no-issues"><div class="big">🎉</div>No bugs detected!</div>`
+        : `<div class="stagger">${bugs.map(b => `
+          <div class="issue-item">
+            <div>
+              <div class="sev-badge sev-${b.severity}">${b.severity}</div>
+              ${b.line ? `<div class="line-ref" style="margin-top:6px">L${b.line}</div>` : ''}
+            </div>
+            <div class="issue-content">
+              <h4>${escHtml(b.issue)}</h4>
+              <div class="issue-fix">💬 ${escHtml(b.fix)}</div>
+            </div>
+          </div>`).join('')}</div>`
+      }
+    </div>
+
+    <div id="tab-improvements" class="tab-pane">
+      ${improvements.length === 0
+        ? `<div class="no-issues"><div class="big">✨</div>No improvements needed!</div>`
+        : `<div class="stagger">${improvements.map(imp => `
+          <div class="improve-item">
+            <div class="improve-header">
+              <span class="cat-badge">${escHtml(imp.category)}</span>
+            </div>
+            <p class="improve-text">${escHtml(imp.suggestion)}</p>
+            ${imp.example ? `<div class="code-snippet">${escHtml(imp.example)}</div>` : ''}
+          </div>`).join('')}</div>`
+      }
+    </div>
+
+    <div id="tab-good" class="tab-pane">
+      ${good.length === 0
+        ? `<div class="no-issues"><div class="big">🤔</div>No notable good practices found.</div>`
+        : `<div class="stagger">${good.map(g => `
+          <div class="good-item">
+            <span class="check">✓</span>
+            <span>${escHtml(g)}</span>
+          </div>`).join('')}</div>`
+      }
+    </div>
+
+    <div id="tab-static" class="tab-pane">
+      ${staticIssues.length === 0
+        ? `<div class="no-issues"><div class="big">🧹</div>No static issues found!</div>`
+        : `<div class="stagger">${staticIssues.map(s => `
+          <div class="static-item static-${s.type}">
+            <span class="static-icon">${s.type === 'error' ? '🔴' : s.type === 'warning' ? '🟡' : '🔵'}</span>
+            <span>${s.line ? `<span class="line-ref">L${s.line}</span> ` : ''}${escHtml(s.message)}</span>
+          </div>`).join('')}</div>`
+      }
+    </div>
+  `;
+}
+
+function showTab(name, btn) {
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.section-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(`tab-${name}`).classList.add('active');
+  btn.classList.add('active');
+}
+
+function escHtml(str) {
+  return String(str || '')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+
+async function reviewCode() {
+  const code = document.getElementById('codeInput').value.trim();
+  if (!code) {
+    alert('Please paste some code first!');
+    return;
+  }
+
+  const btn = document.getElementById('reviewBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Analyzing...';
+
+  document.getElementById('resultsBody').innerHTML = `
+    <div class="loading-state" style="display:flex">
+      <div class="loader"></div>
+      <div class="loading-text">ANALYZING CODE...</div>
+    </div>`;
+
+  try {
+    const res = await fetch('/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, language: selectedLang })
+    });
+
+    if (!res.ok) throw new Error(`Server error: ${res.status}`);
+    const data = await res.json();
+    renderResults(data);
+  } catch (err) {
+    document.getElementById('resultsBody').innerHTML = `
+      <div class="error-box">
+        ⚠️ Error: ${escHtml(err.message)}<br><br>
+        Make sure your ANTHROPIC_API_KEY is set and the server is running.
+      </div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '▶  Run Review';
+  }
+}
+
+// Ctrl+Enter to run
+document.getElementById('codeInput').addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') reviewCode();
+});
+</script>
+</body>
+</html>
